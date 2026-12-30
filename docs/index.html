@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Switchboard · Enoch Das Nemili</title>
+<meta name="description" content="A router that sends each AI request to the server that will answer soonest. Run the exchange yourself and try to beat it.">
+<meta name="author" content="Enoch Das Nemili">
+<meta name="theme-color" content="#4a0f1a">
+<link rel="canonical" href="https://enoch-nemili.github.io/switchboard/">
+<link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+<meta property="og:title" content="Switchboard">
+<meta property="og:description" content="Run an old telephone exchange for AI servers, and try to beat the router I built.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://enoch-nemili.github.io/switchboard/">
+<meta property="og:image" content="https://enoch-nemili.github.io/switchboard/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"Switchboard","url":"https://enoch-nemili.github.io/switchboard/","codeRepository":"https://github.com/Enoch-Nemili/switchboard","author":{"@type":"Person","name":"Enoch Das Nemili","url":"https://enoch-nemili.github.io/"}}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Limelight&family=Jost:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip-link" href="#content">Skip to the content</a>
+<noscript><p class="needs-js">The interactive parts of this page need JavaScript turned on.</p></noscript>
+<nav class="topnav" aria-label="Page"><a class="me" href="https://enoch-nemili.github.io/">Enoch Das Nemili</a><div><a href="#traffic">Real traffic</a><a href="#mac">On a real laptop</a><a href="#limits">Limits</a><a class="gh" href="https://github.com/Enoch-Nemili/switchboard">GitHub</a></div></nav>
+<main id="content" tabindex="-1">
+<header class="exchange">
+  <div class="intro"><h1>Connect the call</h1><p>An AI server has to read your whole message before it answers. If it read most of it a minute ago, it can skip that part. Plug each caller into the server that will answer soonest.</p></div>
+  <div class="cabinet" id="cabinet">
+    <div class="callers"><h2>Callers</h2><div id="callers"></div></div>
+    <div class="lines"><h2>AI servers</h2><div id="lines"></div></div>
+    <canvas id="cords" aria-hidden="true"></canvas>
+  </div>
+  <div class="desk"><p id="say" aria-live="polite"></p><div class="keys"><button type="button" id="take" class="main">Take over</button><button type="button" id="auto">Let the router do it</button></div></div>
+  <div class="score" id="score" hidden></div>
+</header>
+
+<section id="traffic"><div class="wrap">
+  <h2>An hour of real traffic</h2>
+  <p class="lead">I replayed two public logs from the Kimi chatbot: 35,639 requests, with everyone's words removed. I tuned on the first ten minutes and a made-up log, wrote the pass rule, then tested on the other 49 minutes. The servers are simulated.</p>
+  <div class="pick" role="group" aria-label="Which log"><button type="button" data-log="chat" aria-pressed="true">People chatting</button><button type="button" data-log="agents" aria-pressed="false">AI agents working</button></div>
+  <div class="pick small" id="where" role="group" aria-label="Which situation"></div>
+  <div class="bars" id="bars"></div>
+  <p class="cap">How long the unluckiest 1 in 10 people waited, at least, for a reply to start. Shorter is better.</p>
+  <div class="aside"><p>Most of the gain comes from something plain: counting how much reading is already waiting at each server, not how many people are. Remembering text helps on top of that, and helps more when servers have more memory.</p></div>
+</div></section>
+
+<section id="mac"><div class="wrap"><h2>Then on a real laptop</h2>
+  <p class="lead">Three real AI servers on a MacBook Pro (M5, 16 GB), 24 runs and 2,544 replies. I wrote the pass rule first. All three share one chip, so sending work elsewhere can't help much, and a tie with the usual recipe is the best I could hope for.</p>
+  <div class="scroll"><table><thead><tr><th scope="col">Slowest 1 in 10 waited at least</th><th scope="col">Calm, a new chat every 2 s</th><th scope="col">Busy, every 0.6 s</th><th scope="col">Text it had to read</th></tr></thead><tbody>
+  <tr><th scope="row">Fewest people waiting</th><td>0.36 s</td><td>1.48 s</td><td>22% and 26%</td></tr>
+  <tr><th scope="row">Usual recipe</th><td>0.27 s</td><td>1.06 s</td><td>12% and 15%</td></tr>
+  <tr><th scope="row">Switchboard</th><td><b>0.27 s</b></td><td><b>0.99 s</b></td><td>13% and 14%</td></tr></tbody></table></div>
+  <p><strong>Two of the three rules passed.</strong> Nothing broke, and it kept up with the usual recipe. It missed the third: I wanted waits 30% shorter than ignoring memory at both paces, and got 33% when busy but only 26% when calm.</p>
+  <div class="story"><div><h3>The first try went badly, and that was the useful part</h3><p>In the simulation it won easily. On the laptop its slowest waits were twice as long as the usual recipe's. Real servers count text in different units from my router, and it took the small differences as forgetting. It ended up sure that each server could hold about one chat.</p></div><div><h3>Why my tests missed it</h3><p>I had written the pretend servers myself, so they counted the same way the router did. Now they count differently on purpose. One flaw is left: it still guesses too low for some real servers, though that hardly shows in the waits.</p></div></div></div></section>
+
+<section id="how"><div class="wrap">
+  <h2>How it decides</h2>
+  <ol><li><b>Guess what each server remembers.</b> Most servers never say what they've forgotten. The router keeps its own list and corrects it when a reply reveals how much was really remembered.</li><li><b>Count the reading that's waiting there.</b> One long document can take longer than ten short questions.</li><li><b>Learn how fast each one reads.</b> A slow server gets less work without anyone telling the router it's slow.</li><li><b>Pick the shortest wait.</b> If a server stops answering, its callers are moved to another one before they notice.</li></ol>
+</div></section>
+
+<section id="limits"><div class="wrap">
+  <h2>What I can't claim</h2>
+  <dl><div><dt>This isn't a new idea</dt><dd>Several big open-source projects route this way. I built my own to understand it, and to see how far a router gets when the servers don't tell it anything.</dd></div>
+  <div><dt>The rival is my version of it</dt><dd>"Usual recipe" is my own copy of the common approach, tuned on the same practice traffic over 48 settings. It isn't a test of anyone's product.</dd></div>
+  <div><dt>The big result is simulated</dt><dd>The traffic is real, but the servers in that test aren't. I don't have eight graphics cards.</dd></div>
+  <div><dt>Two servers reading at once</dt><dd>My simulated servers read one message at a time. Many real ones read several together, which would shrink some of these gaps.</dd></div></dl>
+</div></section>
+</main>
+<footer><div class="wrap"><p class="sign">Made by Enoch Das Nemili</p><p>MS Computer Science, George Washington University. <a href="https://enoch-nemili.github.io/">Portfolio</a>, <a href="https://github.com/Enoch-Nemili/switchboard">the code</a>, <a href="https://www.linkedin.com/in/enoch-nemili/">LinkedIn</a></p><p class="credit">Traffic logs: <a href="https://github.com/kvcache-ai/Mooncake">Mooncake</a>, FAST '25.</p></div></footer>
+<script type="module" src="assets/app.js"></script>
+<script src="https://enoch-nemili.github.io/projects.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,1 @@
+These logs are from https://github.com/kvcache-ai/Mooncake (FAST25-release/traces), unchanged, under the Apache 2.0 licence in this folder. They hold times, lengths and fingerprints, not anyone's words.
