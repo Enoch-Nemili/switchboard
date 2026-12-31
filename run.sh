@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compares four ways of sharing work between three real AI servers on this Mac.
+# Compares three ways of sharing work between three real AI servers on this Mac.
 #   bash run.sh check    a quick go, to see that everything works (a few minutes, plus a 1 GB download the first time)
 #   bash run.sh          the real comparison (about 30 minutes). Close heavy apps first.
 set -euo pipefail

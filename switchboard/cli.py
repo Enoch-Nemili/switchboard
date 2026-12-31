@@ -37,7 +37,7 @@ def bench(model: str, rounds: int, quick: bool, pretend: bool) -> None:
     """Compares ways of routing on real AI servers on this machine."""
     from . import bench as b
 
-    where = HERE / ("results/check" if quick or pretend else "results/mac-2")
+    where = HERE / ("results/check" if quick or pretend else "results/mac-3")
     runs = asyncio.run(b.bench(None if pretend else model, where, 1 if quick else rounds, **({"n": 6, "turns": 3} if quick else {})))
     text = b.summary(runs)
     (where / "RESULTS.md").write_text(text + "\n")

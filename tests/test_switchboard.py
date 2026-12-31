@@ -56,7 +56,7 @@ def test_it_learns_how_much_a_server_can_hold():
 
 def test_it_learns_which_server_is_slow():
     rng = np.random.default_rng(1)
-    asks = [ask(i, i * 0.6, [int(x) for x in rng.integers(0, 10**9, 10)]) for i in range(500)]
+    asks = [ask(i, i * 0.45, [int(x) for x in rng.integers(0, 10**9, 10)]) for i in range(500)]
     p = Switchboard(2)
     r = run(asks, p, [Server(speed=2000), Server(speed=10_000)])
     assert p.speed[1] > 2 * p.speed[0]
@@ -136,7 +136,45 @@ def test_a_server_that_counts_differently_isnt_mistaken_for_a_forgetful_one():
     from switchboard.onechip import replay
 
     assert min(replay(Switchboard(3), 102)["room"]) > 150
-    assert max(replay(Switchboard(3), 102, slack=0)["room"]) < 60  # what happened before
+    assert min(replay(Switchboard(3), 102, slack=0)["room"]) > 150
+
+
+def test_a_server_that_overwrites_old_chats_isnt_mistaken_for_a_full_one():
+    """llama.cpp reuses an old chat's place when a new chat starts with the same instructions."""
+    b = Belief(4000)
+    for chat in range(1, 60):
+        rules, mine = list(range(20)), [chat * 100 + i for i in range(6)]
+        b.sent(rules + mine)
+        b.read(rules + mine)
+        b.sent(rules + [chat * 100 + 50 + i for i in range(6)])
+        b.read(rules + [chat * 100 + 50 + i for i in range(6)])
+        b.told(b.ages(rules + mine), 20)  # the instructions are still there, and the rest of this chat isn't
+    assert b.room >= 4000
+
+
+def test_a_full_server_is_noticed_and_its_size_is_about_right():
+    p, server = Switchboard(1), Server(room=100)
+    rng = np.random.default_rng(3)
+    run([ask(i, i * 2.0, range(c * 1000, c * 1000 + 10)) for i, c in enumerate(rng.integers(0, 30, 600))], p, [server])
+    assert 80 <= p.beliefs[0].room <= 110
+
+
+def test_a_wrong_guess_is_put_right_when_old_text_turns_out_to_be_there():
+    b = Belief(30)
+    for i in range(10):
+        b.sent(range(i * 100, i * 100 + 10))
+        b.read(range(i * 100, i * 100 + 10))
+    assert b.remembers(range(10)) == 0
+    b.told(b.ages(range(10)), 10)
+    assert b.room >= 100 and b.remembers(range(10)) == 10
+
+
+def test_every_server_gets_a_turn_even_when_the_first_is_faster_than_expected():
+    """The first server used to look faster than the untried ones, so it got nearly all the work."""
+    rng = np.random.default_rng(2)
+    asks = [ask(i, i * 0.5, [int(x) for x in rng.integers(0, 10**9, 10)]) for i in range(300)]
+    r = run(asks, Switchboard(3), [Server(speed=50_000) for _ in range(3)])
+    assert np.bincount(r["where"], minlength=3).min() > 60
 
 
 @pytest.mark.asyncio
@@ -195,5 +233,5 @@ def test_the_report_applies_the_rule():
         return [{"way": w, "pace": p, "seed": k, "waits": [0.1] * 8 + [slow[w]] * 2, "errors": 0, "read": 10, "tokens": 100} for w in WAYS for p in PACES for k in (1, 2)]
 
     good = summary(rows({"least busy": 1.0, "cache first": 0.4, "Switchboard": 0.4}))
-    assert good.count("PASS") == 3 and "| 0.40, 0.40 |" in good
+    assert good.count("PASS") == 4 and "| 0.40, 0.40 |" in good
     assert summary(rows({"least busy": 1.0, "cache first": 0.4, "Switchboard": 0.6})).count("FAIL") == 1

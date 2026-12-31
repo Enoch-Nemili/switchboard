@@ -2,17 +2,38 @@
    tests/parity.mjs checks that both languages send every request to the same place. */
 export const BLOCK = 512;
 
+const DOUBT = 3; // losses it takes, beyond the exceptions, before we believe a server is full
+
+/** What the router thinks one server remembers. The reasons are in switchboard/beliefs.py. */
 export class Belief {
-  constructor(room) { this.blocks = new Map(); this.room = room; } // oldest first; true once the server has read it
+  constructor(room) { this.blocks = new Map(); this.older = new Map(); this.room = room; this.longest = 16; this.seen = []; } // oldest first; true once the server has read it
   remembers(p) { let n = 0; for (const b of p) { if (!this.blocks.has(b)) break; n++; } return n; }
-  surelyRead(p) { let n = 0; for (const b of p) { if (!this.blocks.get(b)) break; n++; } return n; }
-  sent(p) { for (let i = p.length - 1; i >= 0; i--) { const was = this.blocks.get(p[i]) || false; this.blocks.delete(p[i]); this.blocks.set(p[i], was); } this.trim(); }
-  read(p) { for (const b of p) if (this.blocks.has(b)) this.blocks.set(b, true); }
-  trim() { for (const k of this.blocks.keys()) { if (this.blocks.size <= this.room) break; this.blocks.delete(k); } }
-  told(thought, sure, actual, held) {
-    if (actual < sure) { this.room = Math.max(16, Math.min(this.room, 0.97 * held)); this.trim(); }
-    else if (actual > thought) this.room *= 1.25;
-    else this.room *= 1.002;
+  ages(p) {
+    const known = []; for (const b of p) { if (!(this.blocks.get(b) || this.older.get(b))) break; known.push(b); }
+    const want = new Set(known), found = new Map(); let i = 0;
+    for (const m of [this.blocks, this.older]) { const keys = [...m.keys()]; for (let k = keys.length - 1; k >= 0 && found.size < want.size; k--, i++) if (want.has(keys[k])) found.set(keys[k], i); }
+    return known.map(b => found.get(b));
+  }
+  sent(p) {
+    for (let i = p.length - 1; i >= 0; i--) { const b = p[i], was = this.blocks.get(b) || this.older.get(b) || false; this.blocks.delete(b); this.older.delete(b); this.blocks.set(b, was); }
+    this.trim();
+  }
+  read(p) { this.longest = Math.max(this.longest, p.length); for (const b of p) { if (this.blocks.has(b)) this.blocks.set(b, true); else if (this.older.has(b)) this.older.set(b, true); } }
+  trim() {
+    for (const [k, v] of this.blocks) { if (this.blocks.size <= this.room) break; this.blocks.delete(k); this.older.set(k, v); }
+    const space = Math.floor(this.room) - this.blocks.size;
+    if (space > 0 && this.older.size) { const back = [...this.older].slice(-space); for (const [k] of back) this.older.delete(k); this.blocks = new Map([...back, ...this.blocks]); }
+    for (const k of this.older.keys()) { if (this.older.size <= Math.max(2000, 3 * this.room)) break; this.older.delete(k); }
+  }
+  told(ages, actual) {
+    const n = ages.length;
+    if (actual > 0 && n) this.seen.push([ages[Math.min(actual, n) - 1], true]);
+    if (actual < n && 2 * actual < n && ages[actual] >= this.longest) this.seen.push([ages[actual], false]);
+    this.seen = this.seen.slice(-200);
+    let wrong = this.seen.filter(x => !x[1]).length, full = null, fewest = wrong - DOUBT, oldest = 0;
+    for (const [age, kept] of [...this.seen].sort((x, y) => y[0] - x[0] || x[1] - y[1])) { wrong += kept ? 1 : -1; if (!kept && wrong < fewest) { full = age; fewest = wrong; } if (kept) oldest = Math.max(oldest, age); }
+    this.room = full !== null ? Math.max(this.longest, 0.97 * full) : Math.max(1.002 * this.room, 1 + oldest);
+    this.trim();
   }
 }
 
@@ -39,7 +60,7 @@ export class CacheFirst extends TakeTurns {
 /** Guesses how long each server would take to start replying, and picks the shortest. */
 export class Switchboard extends TakeTurns {
   constructor(n, { room = 4000, speed = 5000, greed = 1, block = BLOCK, learnFrom = 2 * BLOCK } = {}) {
-    super(n); this.beliefs = Array.from({ length: n }, () => new Belief(room)); this.speed = Array(n).fill(speed);
+    super(n); this.beliefs = Array.from({ length: n }, () => new Belief(room)); this.speed = Array(n).fill(speed); this.typical = speed; this.timed = 0; this.pace = Array(n).fill(1);
     this.queue = Array.from({ length: n }, () => new Map()); this.expected = new Map(); this.free = Array(n).fill(0); Object.assign(this, { greed, block, learnFrom });
   }
   cost(a, s) {
@@ -53,13 +74,16 @@ export class Switchboard extends TakeTurns {
   }
   sent(a, s, now) {
     super.sent(a, s); const b = this.beliefs[s], got = b.remembers(a.prompt);
-    this.expected.set(a.id, [got, b.surelyRead(a.prompt), b.blocks.size, now]); this.queue[s].set(a.id, Math.max(1, a.tokens - got * this.block)); b.sent(a.prompt);
+    this.expected.set(a.id, [b.ages(a.prompt), now]); this.queue[s].set(a.id, Math.max(1, a.tokens - got * this.block)); b.sent(a.prompt);
   }
   started(a, s, now, cached) {
-    super.started(a, s); this.queue[s].delete(a.id); const [thought, sure, held, when] = this.expected.get(a.id); this.expected.delete(a.id); this.beliefs[s].read(a.prompt);
+    super.started(a, s); this.queue[s].delete(a.id); const [ages, when] = this.expected.get(a.id); this.expected.delete(a.id); this.beliefs[s].read(a.prompt);
     const read = a.tokens - cached, took = now - Math.max(when, this.free[s]);
-    if (read > this.learnFrom && took > 0.01) this.speed[s] += 0.05 * (read / took - this.speed[s]);
-    this.free[s] = now; this.beliefs[s].told(thought, sure, Math.floor(cached / this.block), held);
+    if (read > this.learnFrom && took > 0.01) {
+      this.timed++; this.typical += Math.max(0.05, 1 / this.timed) * (read / took - this.typical); // learned together first, so untried servers get a turn
+      this.pace[s] += 0.05 * (read / took / this.typical - this.pace[s]); this.speed = this.pace.map(p => this.typical * p);
+    }
+    this.free[s] = now; this.beliefs[s].told(ages, Math.floor(cached / this.block));
   }
 }
 

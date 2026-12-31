@@ -109,8 +109,10 @@ class Switchboard(Policy):
         super().__init__(n, seed)
         self.beliefs = [Belief(room) for _ in range(n)]
         self.speed = [speed] * n
+        self.typical, self.timed = speed, 0  # tokens a second across all servers, and how many readings that's from
+        self.pace = [1.0] * n  # each server compared with typical
         self.queue: list[dict[int, int]] = [{} for _ in range(n)]  # request -> tokens still to read
-        self.expected: dict[int, tuple[int, int, int, float]] = {}
+        self.expected: dict[int, tuple[int, list[int], float]] = {}
         self.free = [0.0] * n  # when each server last had something finish
         self.learn, self.greed = learn, greed
 
@@ -128,32 +130,33 @@ class Switchboard(Policy):
         super().sent(a, s, now)
         b = self.beliefs[s]
         got = b.remembers(a.prompt)
-        self.expected[a.id] = (got, b.surely_read(a.prompt), len(b.blocks), now)
+        self.expected[a.id] = (got, b.ages(a.prompt), now)
         self.queue[s][a.id] = max(1, a.tokens - got * self.block)
         b.sent(a.prompt)
 
     def started(self, a: Ask, s: int, now: float, cached: int | None, wait: float) -> None:
         super().started(a, s, now, cached, wait)
         self.queue[s].pop(a.id, None)
-        got, _, _, when = self.expected[a.id]
+        got, _, when = self.expected[a.id]
         self.beliefs[s].read(a.prompt)
         if self.learn:
             read = a.tokens - (got * self.block if cached is None else cached)
             took = now - max(when, self.free[s])  # it read for this long, once its turn came
             if read > self.learn_from and took > 0.01:
-                self.speed[s] += 0.05 * (read / took - self.speed[s])
+                # Learned together first. Otherwise the first server timed looks faster than the untried ones and gets all the work.
+                self.timed += 1
+                self.typical += max(0.05, 1 / self.timed) * (read / took - self.typical)
+                self.pace[s] += 0.05 * (read / took / self.typical - self.pace[s])
+                self.speed = [self.typical * p for p in self.pace]
         self.free[s] = now
         if cached is not None:
             self.reported(a, s, cached)
 
     def reported(self, a: Ask, s: int, cached: int) -> None:
         if a.id in self.expected:
-            thought, sure, held, _ = self.expected.pop(a.id)
-            actual = cached // self.block
-            if self.slack and actual >= sure * (1 - self.slack) - 2 and actual <= thought * (1 + self.slack) + 2:
-                actual = thought  # servers count tokens and we count characters, so close enough is a match
+            _, ages, _ = self.expected.pop(a.id)
             if self.learn:
-                self.beliefs[s].told(thought, sure, actual, held)
+                self.beliefs[s].told(ages, cached // self.block, self.slack)
 
     def finished(self, a: Ask, s: int, now: float) -> None:
         super().finished(a, s, now)

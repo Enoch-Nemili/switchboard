@@ -18,12 +18,13 @@ from .service import Router
 
 WAYS = ["least busy", "cache first", "Switchboard"]
 PACES = {"calm": 2.0, "busy": 0.6}  # seconds between new chats
-# Written before the second run on a Mac. The first run found two bugs; see the README.
+# The first three were written before the second run on a Mac, the last before the third. See the README.
 # All three servers share one chip here, so a tie with "cache first" is the best Switchboard can hope for.
 RULE = [
     ("Nothing breaks", "no failed requests"),
     ("Much better than ignoring memory", "slowest 1 in 10 at least 30% shorter than least busy, at both paces"),
     ("Keeps up with the usual recipe", "slowest 1 in 10 no more than 15% longer than cache first, at both paces"),
+    ("No false alarms about memory", "at most 2 of its 24 guesses under 150 blocks (it was 18 of 24 in the second run)"),
 ]
 FACTS = [
     "account",
@@ -208,6 +209,9 @@ def summary(runs: list[dict[str, Any]]) -> str:
     less, usual = [1 - v["Switchboard"] / v["least busy"] for v in p.values()], [v["Switchboard"] / v["cache first"] - 1 for v in p.values()]
     said = lambda v: " calm, ".join(f"{100 * x:+.0f}%" for x in v) + " busy"  # noqa: E731
     checks = [(errors == 0, f"{errors} failed"), (min(less) >= 0.3, f"shorter by {said(less)}"), (max(usual) <= 0.15, f"longer by {said(usual)}")]
+    rooms = [x for q in runs if q["way"] == "Switchboard" for x in q.get("learned_room", [])]
+    low = sum(x < 150 for x in rooms)
+    checks.append((low <= 2, f"{low} of {len(rooms)}"))
     lines += [f"- {'PASS' if ok else 'FAIL'}: {name} ({why})" for (name, _), (ok, why) in zip(RULE, checks, strict=True)]
     return "\n".join(lines)
 
